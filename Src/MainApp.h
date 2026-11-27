@@ -1,0 +1,32 @@
+#pragma once
+
+#include "Common.h"
+#include "CoverWindow.h"
+#include "ToolBar.h"
+#include "Stitch.h"
+
+// 应用总控：启动进选区态，框选完成后显示工具条并进入滚动等待；
+// 全局滚轮钩子驱动拼接；工具条三个按钮收尾。
+class MainApp final {
+public:
+    int run();
+
+    // 工具条按钮动作。
+    void onSave();
+    void onCopy();
+    void onCancel();
+
+private:
+    void onSelectionDone(ScreenRect rect);
+    void onWheel();
+    void finish(bool save, bool clipboard);
+    void updatePreview();
+
+    dui::App app_;
+    CoverWindow cover_;
+    ToolBar toolbar_;
+    Stitch stitch_;
+    ScreenRect selection_{};
+    bool capturing_{ false };   // 是否处于滚动等待/拼接阶段
+    bool finishing_{ false };   // 避免按钮重复触发
+};
