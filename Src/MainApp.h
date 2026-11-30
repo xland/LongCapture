@@ -18,9 +18,11 @@ public:
 
 private:
     void onSelectionDone(ScreenRect rect);
+    void onStartCapture();
     void onWheel();
     void finish(bool save, bool clipboard);
     void updatePreview();
+    void scheduleBaseRefresh();
 
     dui::App app_;
     CoverWindow cover_;
@@ -29,4 +31,5 @@ private:
     ScreenRect selection_{};
     bool capturing_{ false };   // 是否处于滚动等待/拼接阶段
     bool finishing_{ false };   // 避免按钮重复触发
+    int settleRetry_{ 0 };      // 抓到动画中间帧时再等一轮重抓
 };

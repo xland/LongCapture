@@ -19,8 +19,13 @@ public:
     void initWindowRects();
     void setOnEscape(std::function<void()> fn) { onEscape_ = std::move(fn); }
     void setOnWheel(std::function<void()> fn) { onWheel_ = std::move(fn); }
-    // 供全局钩子回投的 UI 任务调用（钩子 lambda 不是成员函数，需公有入口）。
-    void fireWheel() { if (onWheel_) onWheel_(); }
+    // 调整阶段第一次滚轮：同步结束调整态、挖洞并让鼠标穿透，供钩子把该次滚轮转发给目标窗口。
+    void setOnWheelBegin(std::function<void()> fn) { onWheelBegin_ = std::move(fn); }
+    bool beginCaptureFromHook();
+    // 全局钩子回投的 UI 任务调用：真实滚轮到达后，等目标窗口滚动停稳再抓帧。
+    // 已有待抓帧时直接合并，连续滚动按固定节拍采样，避免抓到动画中间帧。
+    void scheduleWheelCapture();
+    void cancelWheelCapture();
 
     // 把选区从窗口区域抠掉（滚轮直达目标窗口）；传空矩形恢复整窗。
     void hollowSelection(const ScreenRect& sel);
@@ -46,6 +51,8 @@ private:
     PreviewLayer* preview_{ nullptr };
     std::function<void()> onEscape_;
     std::function<void()> onWheel_;
+    std::function<void()> onWheelBegin_;
     HHOOK wheelHook_{ nullptr };
+    unsigned wheelTimerId_{ 0 };
     bool mouseThrough_{ false };
 };

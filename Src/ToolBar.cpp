@@ -71,6 +71,7 @@ void ToolBar::reflow() {
 void ToolBar::show() {
     rebuild();
     reflow();
+    SetTopmost(true);
     Show();
 }
 

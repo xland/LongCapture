@@ -8,6 +8,65 @@ constexpr int kComparisonH = 100;
 // 底部条带兜底匹配的置信度门槛。
 constexpr double kBottomMatchMinRatio = 0.9;
 constexpr double kBottomMatchMaxError = 40000.0;
+// 行哈希匹配：至少这么多连续行逐字节相同才采信。
+constexpr int kMinExactRows = 8;
+
+uint64_t HashRow(const BYTE* p, int bytes) {
+    uint64_t h = 1469598103934665603ull;   // FNV-1a 64
+    for (int i = 0; i < bytes; ++i) {
+        h ^= p[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+// 停稳后的相邻帧，重叠区域应逐像素相同。用行哈希找最长连续相同行段，
+// 比灰度 MSE 更不容易被列表里大量相似的文字行/分隔线带偏。
+int FindScrollByExactRows(const ImageBuffer& oldFrame, const ImageBuffer& newFrame,
+                          int startY, int rowPix) {
+    const int bodyH = oldFrame.h - startY;
+    if (bodyH <= kMinExactRows + 1) return 0;
+    std::vector<uint64_t> oldHash((size_t)bodyH), newHash((size_t)bodyH);
+    for (int y = 0; y < bodyH; ++y) {
+        const size_t off = (size_t)(startY + y) * (size_t)rowPix;
+        oldHash[y] = HashRow(oldFrame.data.data() + off, rowPix);
+        newHash[y] = HashRow(newFrame.data.data() + off, rowPix);
+    }
+
+    // 顶部几十行几乎是纯色时，所有候选偏移都会"匹配"，此时交给灰度兜底。
+    int distinct = 0;
+    const int sampleRows = (std::min)(bodyH, 32);
+    for (int i = 0; i < sampleRows; ++i) {
+        bool seen = false;
+        for (int j = 0; j < i; ++j) {
+            if (newHash[j] == newHash[i]) { seen = true; break; }
+        }
+        if (!seen) ++distinct;
+    }
+    if (distinct < 4) return 0;
+
+    int bestS = 0, bestRun = 0;
+    for (int s = 1; s < bodyH; ++s) {
+        int run = 0;
+        const int rows = bodyH - s;
+        for (int r = 0; r < rows; ++r) {
+            if (oldHash[(size_t)s + r] == newHash[(size_t)r]) {
+                if (++run > bestRun) {
+                    bestRun = run;
+                    bestS = s;
+                }
+            } else {
+                run = 0;
+            }
+        }
+    }
+    if (bestRun < kMinExactRows || bestS <= 0) return 0;
+    const size_t offOld = (size_t)(startY + bestS) * (size_t)rowPix;
+    const size_t offNew = (size_t)startY * (size_t)rowPix;
+    if (memcmp(oldFrame.data.data() + offOld, newFrame.data.data() + offNew,
+               (size_t)bestRun * (size_t)rowPix) != 0) return 0;
+    return bestS;
+}
 
 // 将 BGRA 像素条带转为灰度图。老项目的系数（B*114+G*587+R*299），
 // 两帧同变换仍可匹配。
@@ -118,14 +177,17 @@ bool Stitch::Step() {
     if (stripH <= 0) return false;
     const int img1StripH = imgH_ - changeStartY_;
 
-    auto gray1 = ToGrayscale(prev.data.data() + (size_t)changeStartY_ * rowPix, imgW_, img1StripH, rowPix);
-    auto gray2 = ToGrayscale(frame.data.data() + (size_t)changeStartY_ * rowPix, imgW_, stripH, rowPix);
-    int scroll = FindMostSimilarY(gray1.data(), img1StripH, gray2.data(), stripH, imgW_);
+    int scroll = FindScrollByExactRows(prev, frame, changeStartY_, rowPix);
     if (scroll == 0) {
-        // 顶部条带没对上：换用底部条带反推。
-        auto gray1Bottom = ToGrayscale(prev.data.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
-        auto gray2Bottom = ToGrayscale(frame.data.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
-        scroll = FindScrollByBottomStrip(gray1Bottom.data(), gray2Bottom.data(), imgW_, stripH);
+        auto gray1 = ToGrayscale(prev.data.data() + (size_t)changeStartY_ * rowPix, imgW_, img1StripH, rowPix);
+        auto gray2 = ToGrayscale(frame.data.data() + (size_t)changeStartY_ * rowPix, imgW_, stripH, rowPix);
+        scroll = FindMostSimilarY(gray1.data(), img1StripH, gray2.data(), stripH, imgW_);
+        if (scroll == 0) {
+            // 顶部条带没对上：换用底部条带反推。
+            auto gray1Bottom = ToGrayscale(prev.data.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
+            auto gray2Bottom = ToGrayscale(frame.data.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
+            scroll = FindScrollByBottomStrip(gray1Bottom.data(), gray2Bottom.data(), imgW_, stripH);
+        }
     }
     if (scroll == 0) return false;   // 未检测到滚动（帧在变但匹配不出，不拼）
 

@@ -16,6 +16,12 @@ public:
 
     bool HasPreview() const noexcept { return visible_; }
 
+protected:
+    // 预览区吃掉指针事件，避免点击/拖动落到下面的九宫格选区层。
+    bool HandlePointerDown(dui::PointerEvent& ev) override;
+    bool HandlePointerMove(dui::PointerEvent& ev) override;
+    bool HandlePointerUp(dui::PointerEvent& ev) override;
+
 private:
     bool visible_{ false };
 };

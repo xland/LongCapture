@@ -54,6 +54,9 @@ ImageBuffer CaptureScreenRect(const ScreenRect& rect) {
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
     GetDIBits(hMem, hBmp, 0, h, out.data.data(), &bmi, DIB_RGB_COLORS);
+    // GDI 从 32bpp BI_RGB 位图抓来的 alpha 全 0；PNG/WIC 与直 alpha 纹理都按真值处理，
+    // 必须补成不透明，否则预览整片异常透明、存盘/剪贴板也错。
+    for (size_t i = 3; i < out.data.size(); i += 4) out.data[i] = 255;
     SelectObject(hMem, old);
     DeleteObject(hBmp);
     DeleteDC(hMem);
