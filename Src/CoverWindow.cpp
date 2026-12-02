@@ -55,19 +55,19 @@ void CoverWindow::coverDesktop() {
 }
 
 void CoverWindow::restoreRegion() {
-    SetWindowRgn(NativeHandle(),
-                 CreateRectRgn(0, 0, g_desktop.width(), g_desktop.height()), TRUE);
+    // 走 DUI 窗口区域 API：ClearRegion 恢复矩形窗口，框架负责句柄回收。
+    ClearRegion();
     if (layer_) layer_->refresh();
 }
 
 void CoverWindow::hollowSelection(const ScreenRect& sel) {
-    const HWND hwnd = NativeHandle();
     HRGN whole = CreateRectRgn(0, 0, g_desktop.width(), g_desktop.height());
     HRGN hole = CreateRectRgn((int)(sel.left - g_desktop.left), (int)(sel.top - g_desktop.top),
                               (int)(sel.right - g_desktop.left), (int)(sel.bottom - g_desktop.top));
     CombineRgn(whole, whole, hole, RGN_DIFF);
     DeleteObject(hole);
-    if (SetWindowRgn(hwnd, whole, TRUE) == 0) DeleteObject(whole);
+    // whole 交给 DUI/系统接管，业务侧不得再 DeleteObject。
+    SetRegion(whole);
     if (layer_) layer_->refresh();
 }
 

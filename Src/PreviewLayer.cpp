@@ -78,8 +78,7 @@ bool PreviewLayer::HandlePointerUp(dui::PointerEvent& ev) {
     return true;
 }
 
-void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection,
-                          const dui::Rect& workArea, float windowScale) {
+void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection, const dui::Rect& workArea, float windowScale) {
     if (full.w <= 0 || full.h <= 0 || full.data.empty()) return;
     visible_ = true;
 
@@ -110,8 +109,7 @@ void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection,
         .Left(x).Top(y).Width(previewW).Height(previewH));
 
     // 按实际显示尺寸先盒式降采样，避免把整张长图直接塞给纹理后再靠 GPU 两点采样缩小。
-    const float fit = (std::min)(previewW * windowScale / (float)full.w,
-                                 previewH * windowScale / (float)full.h);
+    const float fit = (std::min)(previewW * windowScale / (float)full.w, previewH * windowScale / (float)full.h);
     const float downScale = (std::min)(fit, 1.f);
     const int sampleW = (std::max)(1, (std::min)(full.w, (int)std::lround(full.w * downScale)));
     const int sampleH = (std::max)(1, (std::min)(full.h, (int)std::lround(full.h * downScale)));
