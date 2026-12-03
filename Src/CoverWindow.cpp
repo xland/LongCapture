@@ -61,13 +61,16 @@ void CoverWindow::restoreRegion() {
 }
 
 void CoverWindow::hollowSelection(const ScreenRect& sel) {
-    HRGN whole = CreateRectRgn(0, 0, g_desktop.width(), g_desktop.height());
-    HRGN hole = CreateRectRgn((int)(sel.left - g_desktop.left), (int)(sel.top - g_desktop.top),
-                              (int)(sel.right - g_desktop.left), (int)(sel.bottom - g_desktop.top));
-    CombineRgn(whole, whole, hole, RGN_DIFF);
-    DeleteObject(hole);
-    // whole 交给 DUI/系统接管，业务侧不得再 DeleteObject。
-    SetRegion(whole);
+    // DUI 的形状 API 吃窗口左上角为原点的 DIP 几何；用一条带零宽切口的
+    // 复合轮廓表达「整窗减选区」（ALTERNATE 奇偶填充把内圈变成洞）。
+    const float l = PxToDip((float)(sel.left - g_desktop.left));
+    const float t = PxToDip((float)(sel.top - g_desktop.top));
+    const float r = PxToDip((float)(sel.right - g_desktop.left));
+    const float b = PxToDip((float)(sel.bottom - g_desktop.top));
+    const float w = PxToDip((float)g_desktop.width());
+    const float h = PxToDip((float)g_desktop.height());
+    SetPolygonRegion({ { 0.f, t }, { 0.f, 0.f }, { w, 0.f }, { w, h }, { 0.f, h },
+                       { 0.f, t }, { l, t }, { l, b }, { r, b }, { r, t }, { l, t } });
     if (layer_) layer_->refresh();
 }
 

@@ -27,7 +27,7 @@ public:
     void scheduleWheelCapture();
     void cancelWheelCapture();
 
-    // 把选区从窗口区域抠掉（滚轮直达目标窗口）；传空矩形恢复整窗。
+    // 把选区从窗口区域抠掉（滚轮直达目标窗口）：走 DUI 的 DIP 多边形区域 API。
     void hollowSelection(const ScreenRect& sel);
     void restoreRegion();
 
