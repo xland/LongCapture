@@ -1,5 +1,4 @@
 1 ICON "Res\\logo.ico"
-IDR_ICONFONT RCDATA "Res\\iconfont.ttf"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 0,0,1,0

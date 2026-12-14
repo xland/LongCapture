@@ -4,23 +4,16 @@
 
 namespace {
 
-static const wchar_t* kIconFamily = dui::LoadFontFamilyFromResource(L"IDR_ICONFONT");
-
-// iconfont 码位：保存 / 剪贴板（对号）/ 取消（叉号）。
-constexpr const wchar_t* kSaveGlyph = L"\ue608";
-constexpr const wchar_t* kClipboardGlyph = L"\ue6ad";
-constexpr const wchar_t* kCancelGlyph = L"\ue62d";
 constexpr float kToolBarHeight = 32.f;
-constexpr dui::Color kMutedInk = 0xFF646A73;
+constexpr dui::Color kMutedInk = 0xFF4E5969;
+constexpr dui::Color kHoverBackground = 0xFFE8F3FF;
 
 static const dui::Style kIconBtn = dui::Style()
     .Height(kToolBarHeight).Width(kToolBarHeight)
-    .FontFamily(kIconFamily).FontSize(16.f).Color(kMutedInk)
-    .TextAlign(dui::TextAlign::Center).Cursor(dui::Cursor::Hand)
-    .FlexShrink(0.f);
-static const dui::Style kIconHover = dui::Style().Color(kBlue);
-static const dui::Style kCancelHover = dui::Style().Color(kRed);
-
+    .Padding(0.f).Margin(0.f)
+    .FlexDirection(dui::FlexDirection::Row)
+    .JustifyContent(dui::Justify::Center).AlignItems(dui::Align::Center)
+    .Color(kMutedInk).Cursor(dui::Cursor::Hand).FlexShrink(0.f);
 bool CaptureExclusionSupported() {
     OSVERSIONINFOW vi{ sizeof(vi) };
     auto rtl = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(
@@ -49,17 +42,19 @@ void ToolBar::rebuild() {
     Root()->SetStyle(dui::Style().FlexDirection(dui::FlexDirection::Row)
         .AlignItems(dui::Align::Center).Background(kPanel).Height(kToolBarHeight).Gap(0.f));
 
-    dui::Button* save = Root()->AddChild<dui::Button>(kSaveGlyph, kIconBtn);
-    save->When(dui::State::Hover, kIconHover);
-    save->OnClick([this](dui::PointerEvent&) { host_->onSave(); });
-
-    dui::Button* copy = Root()->AddChild<dui::Button>(kClipboardGlyph, kIconBtn);
-    copy->When(dui::State::Hover, kIconHover);
-    copy->OnClick([this](dui::PointerEvent&) { host_->onCopy(); });
-
-    dui::Button* cancel = Root()->AddChild<dui::Button>(kCancelGlyph, kIconBtn);
-    cancel->When(dui::State::Hover, kCancelHover);
-    cancel->OnClick([this](dui::PointerEvent&) { host_->onCancel(); });
+    auto addButton = [this](dui::IconName name, dui::Color hoverInk, std::function<void()> fn,
+                            float fontSize = 16.f) {
+        dui::Panel* button = Root()->AddChild<dui::Panel>(kIconBtn);
+        button->When(dui::State::Hover, dui::Style()
+            .Color(hoverInk).Background(kHoverBackground).CornerRadius(4.f));
+        dui::Icon* icon = button->AddChild<dui::Icon>(dui::Style());
+        icon->SetFontSize(fontSize);
+        icon->SetIcon(name);
+        button->OnClick([fn](dui::PointerEvent&) { fn(); });
+    };
+    addButton(dui::IconName::Save, kBlue, [this] { host_->onSave(); });
+    addButton(dui::IconName::Paste, kBlue, [this] { host_->onCopy(); });
+    addButton(dui::IconName::Close, kRed, [this] { host_->onCancel(); }, 14.f);
 }
 
 void ToolBar::reflow() {

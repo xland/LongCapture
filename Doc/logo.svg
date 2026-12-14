@@ -1,0 +1,8 @@
+<svg class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" width="200" height="200">
+  <rect width="1024" height="1024" rx="192" ry="192" fill="#1677FF"/>
+  <g fill="#FFFFFF">
+    <rect x="243" y="243" width="403" height="70" rx="26" ry="26"/>
+    <rect x="243" y="404" width="214" height="70" rx="26" ry="26"/>
+    <path fill-rule="evenodd" d="M942 673h-104V163a84 84 0 0 0-88-80H169a84 84 0 0 0-86 80v564c0 106 83 193 192 211a253 253 0 0 0 53 4h426q202 2 188-269z m-173 0H363c-11 79-100 214-180 140a134 134 0 0 1-32-86V163c0-5 7-11 18-11h582c11 0 18 6 18 11z"/>
+  </g>
+</svg>
