@@ -82,27 +82,37 @@ void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection, 
     if (full.w <= 0 || full.h <= 0 || full.data.empty()) return;
     visible_ = true;
 
-    // 预览容器宽度固定；高度按结果图宽高比计算，过高时只收容器高度，
-    // 图像本身由 dui::Image 的 contain 绘制保持比例（随图变长自动缩放）。
-    const float previewW = kPreviewWidth;
-    float previewH = (float)full.h * (previewW / (float)full.w);
-    const float availableH = (workArea.h / windowScale) - 2.f * kPreviewMargin;
-    if (previewH > availableH && availableH > 0.f) previewH = availableH;
-
-    // 定位：选区右侧优先，右侧空间不足改左侧，都不足仍在右侧（宁可显示不全）。
+    // 选区/工作区边界（DIP，相对桌面左上角）。
     const float selLeft = (selection.left - g_desktop.left) / windowScale;
     const float selRight = (selection.right - g_desktop.left) / windowScale;
     const float selBottom = (selection.bottom - g_desktop.top) / windowScale;
 
     const float workLeft = (workArea.x - g_desktop.left) / windowScale;
     const float workRight = (workArea.Right() - g_desktop.left) / windowScale;
+    const float workTop = (workArea.y - g_desktop.top) / windowScale;
 
+    // 统一等比缩放：宽最多 kPreviewWidth；高最多「选区底边到工作区顶部」的可用距离。
+    // 底边锁在选区底边，所以高度预算只能取底边以上的空间——图太长时等比缩小（宽度跟着变窄），
+    // 不会把底边往下挪，也不会让顶边冲出屏幕。
+    const float availableW = (workArea.w / windowScale) - 2.f * kPreviewMargin;
+    const float availableH = selBottom - workTop - kPreviewMargin;
+    const float maxW = (std::min)(kPreviewWidth, (std::max)(availableW, 1.f));
+    const float scale = (std::min)(maxW / (float)full.w,
+                                   (std::max)(availableH, 1.f) / (float)full.h);
+    const float previewW = (float)full.w * scale;
+    const float previewH = (float)full.h * scale;
+
+    // 水平：选区右侧优先，放不下改左侧，最后夹到工作区边界内。
+    const float xLow = workLeft + kPreviewMargin;
+    const float xHigh = workRight - kPreviewMargin - previewW;
     float x = selRight + kGap;
-    if (x + previewW > workRight) {
+    if (x > xHigh) {
         const float leftX = selLeft - kGap - previewW;
-        if (leftX >= workLeft) x = leftX;
+        x = (leftX >= xLow) ? leftX : xHigh;
     }
-    // 垂直：底边与选区底边严格对齐；顶边超出工作区时宁可显示不全，也不挪动底边。
+    x = (std::max)(xLow, (std::min)(x, xHigh));
+
+    // 垂直：底边严格锁在选区底边，与截图区域底部保持同一水平线。
     const float y = selBottom - previewH;
 
     SetStyle(dui::Style().Position(dui::Position::Absolute)
