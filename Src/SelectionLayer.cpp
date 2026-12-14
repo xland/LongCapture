@@ -7,7 +7,11 @@ constexpr dui::Color kMask = 0x77000000;
 }  // namespace
 
 void SelectionLayer::initWindowRects(HWND self) { initWinRects(self); }
-void SelectionLayer::setSelection(ScreenRect r) { sel_ = r; InvalidatePaint(); }
+void SelectionLayer::setSelection(ScreenRect r) {
+    sel_ = r;
+    stage_ = Stage::Locked;   // 定稿后不再让悬停吸附覆盖选区
+    InvalidatePaint();
+}
 
 void SelectionLayer::OnPaint(dui::graphics::Painter& p, const dui::StyleContext&, float scale) {
     const dui::Vec2 cs = GetWindow()->ClientSizeDip();

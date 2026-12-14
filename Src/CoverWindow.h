@@ -19,7 +19,7 @@ public:
     void initWindowRects();
     void setOnEscape(std::function<void()> fn) { onEscape_ = std::move(fn); }
     void setOnWheel(std::function<void()> fn) { onWheel_ = std::move(fn); }
-    // 调整阶段第一次滚轮：同步结束调整态、挖洞并让鼠标穿透，供钩子把该次滚轮转发给目标窗口。
+    // 选区定稿后第一次滚轮：同步锁定选区、挖洞并让鼠标穿透，供钩子把该次滚轮转发给目标窗口。
     void setOnWheelBegin(std::function<void()> fn) { onWheelBegin_ = std::move(fn); }
     bool beginCaptureFromHook();
     // 全局钩子回投的 UI 任务调用：真实滚轮到达后，等目标窗口滚动停稳再抓帧。

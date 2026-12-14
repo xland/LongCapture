@@ -8,7 +8,7 @@
 // 从 ScreenRecorder 的 SelectionLayer 精简而来（去掉倒计时/数字相关）。
 class SelectionLayer final : public dui::Element {
 public:
-    enum class Stage { Select, Capturing };
+    enum class Stage { Select, Locked, Capturing };
 
     void setStage(Stage s) { stage_ = s; InvalidatePaint(); }
     Stage stage() const noexcept { return stage_; }

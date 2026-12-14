@@ -37,6 +37,8 @@ void MainApp::onSelectionDone(ScreenRect rect) {
     selection_ = rect;
     // 一次性确定选区：没有调整态，框选松手即定稿。
     cover_.layer()->setSelection(rect);
+    // 立刻挖洞：选区内的底层窗口从这一刻起就能收到真实滚轮。
+    cover_.hollowSelection(rect);
     cover_.installWheelHook();
     toolbar_.show();
     toolbar_.position(rect);
@@ -55,12 +57,10 @@ void MainApp::scheduleBaseRefresh() {
             toolbar_.SetTopmost(true);
             toolbar_.position(selection_);
 
-            // 暂时把选区从覆盖窗口挖掉再抓首帧：遮罩/蓝框不进图，
-            // 也避免整窗 WDA_EXCLUDEFROMCAPTURE 在 layered 窗口上导致抓到纯黑。
+            // 再确认一次挖洞状态再抓首帧：遮罩/蓝框不进图，洞保持到滚动结束。
             cover_.hollowSelection(selection_);
             DwmFlush();
             stitch_.Begin(selection_);
-            cover_.restoreRegion();
             updatePreview();
         });
     });
@@ -73,7 +73,7 @@ void MainApp::onStartCapture() {
     selection_ = rect;
     cover_.layer()->setStage(SelectionLayer::Stage::Capturing);
 
-    // 第一次滚轮就挖洞/穿透，并把该次真实滚轮转发给目标窗口，目标窗口立即开始滚动。
+    // 选区已在定稿时挖洞；这里只切换拼接态并让覆盖窗让出鼠标。
     cover_.hollowSelection(rect);
     cover_.setMouseThrough(true);
     cover_.installWheelHook();
@@ -81,7 +81,7 @@ void MainApp::onStartCapture() {
     settleRetry_ = 0;
 
     toolbar_.position(rect);
-    // 用最终选区再抓一次：既保证调整后的首帧准确，也让 prev 对齐真正开始滚动前的画面。
+    // 用最终选区再抓一次，让 prev 对齐真正开始滚动前的画面。
     stitch_.Begin(rect);
     updatePreview();
 }

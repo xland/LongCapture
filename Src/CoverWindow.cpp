@@ -17,21 +17,13 @@ LRESULT CALLBACK WheelHookProc(int nCode, WPARAM wp, LPARAM lp) {
         const ScreenRect sel = g_hookOwner->layer()->selection();
         if (ms->pt.x >= sel.left && ms->pt.x <= sel.right &&
             ms->pt.y >= sel.top && ms->pt.y <= sel.bottom) {
-            const bool first = g_hookOwner->beginCaptureFromHook();
-            if (first) {
-                // 第一次滚轮同步挖洞后，把这一次真实滚轮转发给底层目标窗口。
-                // 不调用 SendInput；同时返回 1 抑制原消息，避免目标窗口滚两次。
-                HWND target = WindowFromPoint(ms->pt);
-                if (target != nullptr) {
-                    const WPARAM fwp = MAKEWPARAM(HIWORD(ms->mouseData), 0);
-                    const LPARAM flp = MAKELPARAM(ms->pt.x, ms->pt.y);
-                    PostMessageW(target, (UINT)wp, fwp, flp);
-                }
-            }
+            // 第一次滚轮先同步挖洞；这一次真实滚轮继续往下传，直接落到目标窗口。
+            // 不能再 PostMessage 转发并 return 1：很多窗口不处理这种合成滚轮，
+            // 表现为第一次滚动无效、第二次才生效。
+            g_hookOwner->beginCaptureFromHook();
             dui::Dispatcher::Shared().Post([] {
                 if (g_hookOwner) g_hookOwner->scheduleWheelCapture();
             });
-            if (first) return 1;
         }
     }
     return CallNextHookEx(nullptr, nCode, wp, lp);
@@ -55,8 +47,10 @@ void CoverWindow::coverDesktop() {
 }
 
 void CoverWindow::restoreRegion() {
-    // 走 DUI 窗口区域 API：ClearRegion 恢复矩形窗口，框架负责句柄回收。
-    ClearRegion();
+    // 全屏 transparent 窗必须设整窗矩形 rgn，否则 DWM 把透明区合成成白板。
+    // 新 DUI API 收窗口左上角为原点的 DIP 绝对几何。
+    SetRectRegion(dui::Rect{ 0.f, 0.f, PxToDip((float)g_desktop.width()),
+                             PxToDip((float)g_desktop.height()) });
     if (layer_) layer_->refresh();
 }
 
@@ -135,11 +129,8 @@ LRESULT CALLBACK CoverWindow::cursorSubclass(HWND hwnd, UINT msg, WPARAM wp, LPA
 }
 
 void CoverWindow::OnCreate() {
-    // 关键：抓屏用 GDI BitBlt 抓 screen DC，若覆盖窗口本身可见（灰色遮罩 + 蓝色选区框），
-    // 就会被一起抓进结果图。设 WDA_EXCLUDEFROMCAPTURE 让抓屏直接排除整窗。
-    // ScreenRecorder 只对工具条设这个标记（录制要拍到桌面上的应用），
-    // 但我们截长图不需要把宿主遮罩拍进去，宿主整窗都排除才对。
-    SetWindowDisplayAffinity(NativeHandle(), WDA_EXCLUDEFROMCAPTURE);
+    // 不给覆盖窗设 WDA_EXCLUDEFROMCAPTURE：全屏透明窗上它会让 BitBlt/ImageGrab
+    // 抓到整屏纯黑。抓帧前由 MainApp 临时把选区从窗口区域挖掉，遮罩/蓝框不会进图。
     SetCursor(LoadCursorW(nullptr, IDC_CROSS));
     RegisterHotKey(NativeHandle(), 1, 0, VK_ESCAPE);
     SetWindowSubclass(NativeHandle(), &CoverWindow::cursorSubclass, 1,
