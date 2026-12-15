@@ -3,7 +3,7 @@
 
 namespace {
 // 预览容器固定宽度（DIP）与上下留白。
-constexpr float kPreviewWidth = 176.f;
+constexpr float kPreviewWidth = 152.f;
 constexpr float kPreviewMargin = 8.f;
 constexpr float kGap = 10.f;
 

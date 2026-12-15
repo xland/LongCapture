@@ -55,16 +55,13 @@ void CoverWindow::restoreRegion() {
 }
 
 void CoverWindow::hollowSelection(const ScreenRect& sel) {
-    // DUI 的形状 API 吃窗口左上角为原点的 DIP 几何；用一条带零宽切口的
-    // 复合轮廓表达「整窗减选区」（ALTERNATE 奇偶填充把内圈变成洞）。
-    const float l = PxToDip((float)(sel.left - g_desktop.left));
-    const float t = PxToDip((float)(sel.top - g_desktop.top));
-    const float r = PxToDip((float)(sel.right - g_desktop.left));
-    const float b = PxToDip((float)(sel.bottom - g_desktop.top));
-    const float w = PxToDip((float)g_desktop.width());
-    const float h = PxToDip((float)g_desktop.height());
-    SetPolygonRegion({ { 0.f, t }, { 0.f, 0.f }, { w, 0.f }, { w, h }, { 0.f, h },
-                       { 0.f, t }, { l, t }, { l, b }, { r, b }, { r, t }, { l, t } });
+    // 交给框架拼「整窗减洞」的复合轮廓：holeDip 用窗口左上角原点的 DIP。
+    const dui::Rect hole{
+        PxToDip((float)(sel.left - g_desktop.left)),
+        PxToDip((float)(sel.top - g_desktop.top)),
+        PxToDip((float)(sel.width())),
+        PxToDip((float)(sel.height())) };
+    SetHoleRegion(hole);
     if (layer_) layer_->refresh();
 }
 
@@ -115,8 +112,7 @@ bool CoverWindow::OnNcHitTest(dui::Vec2, dui::HitTestCode& hit) {
     return true;
 }
 
-LRESULT CALLBACK CoverWindow::cursorSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
-                                             UINT_PTR, DWORD_PTR ref) {
+LRESULT CALLBACK CoverWindow::cursorSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
     auto* self = reinterpret_cast<CoverWindow*>(ref);
     if (msg == WM_HOTKEY && wp == 1) {
         if (self->onEscape_) self->onEscape_();

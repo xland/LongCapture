@@ -65,14 +65,12 @@ ImageBuffer CaptureScreenRect(const ScreenRect& rect) {
 }
 
 bool SavePng(const std::wstring& path, const ImageBuffer& img) {
-    if (path.empty()) return false;
-    ComPtr<IWICImagingFactory> factory;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(factory.GetAddressOf())))) return false;
-    ComPtr<IWICStream> stream;
-    if (FAILED(factory->CreateStream(stream.GetAddressOf()))) return false;
-    if (FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE))) return false;
-    return EncodePng(stream.Get(), img);
+    if (path.empty() || img.w <= 0 || img.h <= 0 || img.data.empty()) return false;
+    dui::graphics::DecodedImage di;
+    di.width = (uint32_t)img.w;
+    di.height = (uint32_t)img.h;
+    di.pixels.assign(img.data.begin(), img.data.end());
+    return dui::graphics::SavePngFile(path.c_str(), di);
 }
 
 void CopyImageToClipboard(const ImageBuffer& img) {
