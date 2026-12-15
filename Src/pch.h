@@ -11,7 +11,6 @@
 #include <cfloat>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
 #include <format>
 #include <functional>
 #include <map>

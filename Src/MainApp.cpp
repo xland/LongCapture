@@ -141,14 +141,17 @@ void MainApp::finish(bool save, bool clipboard) {
         if (!result.data.empty()) {
             if (save) {
                 if (!outputPath_.empty()) {
-                    // --output：父目录不存在则创建，已存在文件由 SavePng 覆盖。
+                    // --output：父目录不存在则逐级创建，已存在文件由 SavePng 覆盖。
                     const size_t slash = outputPath_.find_last_of(L"\\/");
                     if (slash != std::wstring::npos) {
                         const std::wstring dir = outputPath_.substr(0, slash);
-                        if (!dir.empty()) {
-                            std::error_code ec;
-                            std::filesystem::create_directories(dir, ec);
+                        // 跳过盘符根（如 "C:"）与 UNC 前缀，逐级 CreateDirectoryW。
+                        for (size_t i = 2; i < dir.size(); ++i) {
+                            if (dir[i] != L'\\' && dir[i] != L'/') continue;
+                            const std::wstring part = dir.substr(0, i);
+                            if (!part.empty()) CreateDirectoryW(part.c_str(), nullptr);
                         }
+                        if (!dir.empty()) CreateDirectoryW(dir.c_str(), nullptr);
                     }
                     SavePng(outputPath_, result);
                 } else {

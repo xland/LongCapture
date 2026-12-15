@@ -7,11 +7,16 @@
 
 namespace {
 
-void EnsureStderr() {
-    if (GetConsoleWindow() == nullptr && AttachConsole(ATTACH_PARENT_PROCESS)) {
-        FILE* stream = nullptr;
-        freopen_s(&stream, "CONOUT$", "w", stderr);
-    }
+// 错误提示直写 STD_ERROR_HANDLE：fwprintf/freopen_s 会把 CRT 宽字符 stdio
+// 整套拉进 exe（实测约 +40KB），这里只保留固定 ASCII 文案。
+void PrintErr(const char* msg) {
+    if (GetConsoleWindow() == nullptr) AttachConsole(ATTACH_PARENT_PROCESS);
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    if (h == INVALID_HANDLE_VALUE || h == nullptr) return;
+    DWORD len = 0;
+    while (msg[len] != '\0') ++len;
+    DWORD written = 0;
+    WriteFile(h, msg, len, &written, nullptr);
 }
 
 bool ParseInt(const wchar_t* s, int& out) {
@@ -20,6 +25,25 @@ bool ParseInt(const wchar_t* s, int& out) {
     const long v = wcstol(s, &end, 10);
     if (end == s || *end != L'\0' || v < INT_MIN || v > INT_MAX) return false;
     out = static_cast<int>(v);
+    return true;
+}
+
+// 逗号分隔的四个整数，替代 swscanf_s 的 "%ld,%ld,%ld,%ld"。
+bool ParseRegion(const wchar_t* s, long out[4]) {
+    for (int i = 0; i < 4; ++i) {
+        if (s == nullptr) return false;
+        wchar_t* end = nullptr;
+        const long v = wcstol(s, &end, 10);
+        if (end == s) return false;
+        out[i] = v;
+        s = end;
+        if (i < 3) {
+            if (*s != L',') return false;
+            ++s;
+        } else if (*s != L'\0') {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -40,23 +64,21 @@ bool ParseCommandLine(CliOptions& cli) {
             int limit = 0;
             if (!ParseInt(v, limit)) {
                 LocalFree(argv);
-                EnsureStderr();
-                fwprintf(stderr, L"Invalid --limit: %ls\n", v);
+                PrintErr("Invalid --limit\n");
                 return false;
             }
             g_maxStitchHeight = limit;
             continue;
         }
         if (const wchar_t* v = MatchKey(arg, L"--region")) {
-            long x = 0, y = 0, w = 0, h = 0;
-            if (swscanf_s(v, L"%ld,%ld,%ld,%ld", &x, &y, &w, &h) != 4 || w <= 0 || h <= 0) {
+            long rc[4]{};
+            if (!ParseRegion(v, rc) || rc[2] <= 0 || rc[3] <= 0) {
                 LocalFree(argv);
-                EnsureStderr();
-                fwprintf(stderr, L"Invalid --region: %ls\n", v);
+                PrintErr("Invalid --region\n");
                 return false;
             }
             cli.hasRegion = true;
-            cli.region = { x, y, x + w, y + h };
+            cli.region = { rc[0], rc[1], rc[0] + rc[2], rc[1] + rc[3] };
             continue;
         }
         if (const wchar_t* v = MatchKey(arg, L"--output")) {
@@ -67,16 +89,14 @@ bool ParseCommandLine(CliOptions& cli) {
             wchar_t full[MAX_PATH]{};
             if (GetFullPathNameW(v, MAX_PATH, full, nullptr) == 0) {
                 LocalFree(argv);
-                EnsureStderr();
-                fwprintf(stderr, L"Invalid --output: %ls\n", v);
+                PrintErr("Invalid --output\n");
                 return false;
             }
             cli.output = full;
             continue;
         }
         LocalFree(argv);
-        EnsureStderr();
-        fwprintf(stderr, L"Unknown argument: %ls\n", arg);
+        PrintErr("Unknown argument\n");
         return false;
     }
     LocalFree(argv);
