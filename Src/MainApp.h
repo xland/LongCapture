@@ -9,7 +9,7 @@
 // 全局滚轮钩子驱动拼接；工具条三个按钮收尾。
 class MainApp final {
 public:
-    int run();
+    int run(const CliOptions& cli = {});
 
     // 工具条按钮动作。
     void onSave();
@@ -28,6 +28,7 @@ private:
     CoverWindow cover_;
     ToolBar toolbar_;
     Stitch stitch_;
+    std::wstring outputPath_;   // --output：非空时保存按钮直接写此路径
     ScreenRect selection_{};
     bool capturing_{ false };   // 是否处于滚动等待/拼接阶段
     bool finishing_{ false };   // 避免按钮重复触发

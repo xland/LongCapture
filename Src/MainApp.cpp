@@ -8,12 +8,14 @@
 // 虚拟桌面物理矩形（全局唯一定义，run() 启动时初始化）。
 ScreenRect g_desktop;
 
-int MainApp::run() {
+int MainApp::run(const CliOptions& cli) {
     // 必须在任何窗口创建前初始化：coverDesktop() 首次读取 g_desktop。
     const dui::Rect virtualBounds = dui::Screen::VirtualBounds();
     g_desktop = {
         (long)virtualBounds.x, (long)virtualBounds.y,
         (long)virtualBounds.Right(), (long)virtualBounds.Bottom() };
+
+    outputPath_ = cli.output;
 
     if (!app_.AddWindow(cover_)) return 1;
     cover_.coverDesktop();
@@ -29,6 +31,16 @@ int MainApp::run() {
     cover_.layer()->setOnSelected([this](ScreenRect r) { onSelectionDone(r); });
     cover_.layer()->setOnCancel([this] { onCancel(); });
     cover_.initWindowRects();
+
+    // --region：预设选区直接定稿，跳过拖拽框选，进入滚动等待。
+    if (cli.hasRegion) {
+        ScreenRect r = cli.region;
+        r.left = (std::max)(r.left, g_desktop.left);
+        r.top = (std::max)(r.top, g_desktop.top);
+        r.right = (std::min)(r.right, g_desktop.right);
+        r.bottom = (std::min)(r.bottom, g_desktop.bottom);
+        if (r.width() > 4 && r.height() > 4) onSelectionDone(r);
+    }
     return app_.Run();
 }
 
@@ -128,9 +140,22 @@ void MainApp::finish(bool save, bool clipboard) {
         const ImageBuffer& result = stitch_.Result();
         if (!result.data.empty()) {
             if (save) {
-                const std::wstring name = DefaultFileName(L"png");
-                const std::wstring path = PickSavePath((HWND)toolbar_.NativeHandle(), name.c_str());
-                if (!path.empty()) SavePng(path, result);
+                if (!outputPath_.empty()) {
+                    // --output：父目录不存在则创建，已存在文件由 SavePng 覆盖。
+                    const size_t slash = outputPath_.find_last_of(L"\\/");
+                    if (slash != std::wstring::npos) {
+                        const std::wstring dir = outputPath_.substr(0, slash);
+                        if (!dir.empty()) {
+                            std::error_code ec;
+                            std::filesystem::create_directories(dir, ec);
+                        }
+                    }
+                    SavePng(outputPath_, result);
+                } else {
+                    const std::wstring name = DefaultFileName(L"png");
+                    const std::wstring path = PickSavePath((HWND)toolbar_.NativeHandle(), name.c_str());
+                    if (!path.empty()) SavePng(path, result);
+                }
             }
             if (clipboard) CopyImageToClipboard(result);
         }

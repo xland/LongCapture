@@ -1,6 +1,9 @@
 #include "pch.h"
 #include "Stitch.h"
 
+// 运行时高度上限，默认取编译期常量；--limit=N 可覆盖，负数表示不限制。
+int g_maxStitchHeight = kMaxStitchHeight;
+
 namespace {
 
 // 匹配比较用的条带高度（物理像素）。
@@ -210,5 +213,5 @@ void Stitch::AppendFrame(const ImageBuffer& frame, int scroll) {
     }
     result = std::move(next);
     prev = frame;
-    if (result.h > kMaxStitchHeight) reachedLimit_ = true;
+    if (g_maxStitchHeight >= 0 && result.h > g_maxStitchHeight) reachedLimit_ = true;
 }
