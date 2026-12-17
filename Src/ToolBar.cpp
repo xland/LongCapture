@@ -27,7 +27,8 @@ ToolBar::ToolBar()
     : dui::Window(dui::WindowOptions{
           .title = L"LongCapture ToolBar", .width = 96.f, .height = kToolBarHeight,
           .frameless = true, .transparent = true, .center = false, .resizable = false,
-          .doubleClickMaximize = false, .topmost = true, .toolWindow = true, .noActivate = true }) {
+          .doubleClickMaximize = false, .topmost = true, .toolWindow = true, .noActivate = true,
+          .corner = dui::WindowCorner::NoRound }) {
 }
 
 void ToolBar::excludeFromCapture() {
