@@ -44,9 +44,10 @@ void ToolBar::rebuild() {
 
     auto addButton = [this](dui::IconName name, dui::Color hoverInk, std::function<void()> fn,
                             float fontSize = 16.f) {
-        dui::Panel* button = Root()->AddChild<dui::Panel>(kIconBtn);
-        button->When(dui::State::Hover, dui::Style()
-            .Color(hoverInk).Background(kHoverBackground).CornerRadius(4.f));
+        dui::Panel* button = Root()->AddChild<dui::Panel>(
+            dui::Style::Derive(kIconBtn)
+                .When(dui::State::Hover, dui::Style()
+                    .Color(hoverInk).Background(kHoverBackground).CornerRadius(4.f)));
         dui::Icon* icon = button->AddChild<dui::Icon>(dui::Style());
         icon->SetFontSize(fontSize);
         icon->SetIcon(name);
