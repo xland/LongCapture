@@ -1,37 +1,6 @@
 #include "pch.h"
-#include <wincodec.h>
-#include <shobjidl.h>
-#include "DUI/DUI.h"
+#include "DUI/Core/Clipboard.h"
 #include "CaptureUtil.h"
-
-using Microsoft::WRL::ComPtr;
-
-namespace {
-
-bool EncodePng(IStream* stream, const ImageBuffer& img) {
-    if (img.w <= 0 || img.h <= 0 || img.data.empty()) return false;
-    const UINT rowBytes = (UINT)img.w * 4;
-    const UINT imgBytes = rowBytes * (UINT)img.h;
-    ComPtr<IWICImagingFactory> factory;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(factory.GetAddressOf())))) return false;
-    ComPtr<IWICBitmapEncoder> encoder;
-    if (FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.GetAddressOf()))) return false;
-    if (FAILED(encoder->Initialize(stream, WICBitmapEncoderNoCache))) return false;
-    ComPtr<IWICBitmapFrameEncode> frame;
-    if (FAILED(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr))) return false;
-    if (FAILED(frame->Initialize(nullptr))) return false;
-    if (FAILED(frame->SetSize((UINT)img.w, (UINT)img.h))) return false;
-    WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
-    if (FAILED(frame->SetPixelFormat(&fmt)) || !IsEqualGUID(fmt, GUID_WICPixelFormat32bppBGRA)) return false;
-    // WIC 的 WritePixels 要非 const BYTE*；缓冲区本身是本函数私有副本，强转安全。
-    if (FAILED(frame->WritePixels((UINT)img.h, rowBytes, imgBytes,
-                                  const_cast<BYTE*>(img.data.data())))) return false;
-    if (FAILED(frame->Commit())) return false;
-    return SUCCEEDED(encoder->Commit());
-}
-
-}  // namespace
 
 ImageBuffer CaptureScreenRect(const ScreenRect& rect) {
     ImageBuffer out;
@@ -43,9 +12,9 @@ ImageBuffer CaptureScreenRect(const ScreenRect& rect) {
     HBITMAP hBmp = CreateCompatibleBitmap(hScreen, w, h);
     HGDIOBJ old = SelectObject(hMem, hBmp);
     BitBlt(hMem, 0, 0, w, h, hScreen, (int)rect.left, (int)rect.top, SRCCOPY);
-    out.w = w;
-    out.h = h;
-    out.data.resize((size_t)w * 4 * h);
+    out.width = (uint32_t)w;
+    out.height = (uint32_t)h;
+    out.pixels.resize((size_t)w * 4 * h);
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = w;
@@ -53,10 +22,10 @@ ImageBuffer CaptureScreenRect(const ScreenRect& rect) {
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
-    GetDIBits(hMem, hBmp, 0, h, out.data.data(), &bmi, DIB_RGB_COLORS);
+    GetDIBits(hMem, hBmp, 0, h, out.pixels.data(), &bmi, DIB_RGB_COLORS);
     // GDI 从 32bpp BI_RGB 位图抓来的 alpha 全 0；PNG/WIC 与直 alpha 纹理都按真值处理，
     // 必须补成不透明，否则预览整片异常透明、存盘/剪贴板也错。
-    for (size_t i = 3; i < out.data.size(); i += 4) out.data[i] = 255;
+    for (size_t i = 3; i < out.pixels.size(); i += 4) out.pixels[i] = 255;
     SelectObject(hMem, old);
     DeleteObject(hBmp);
     DeleteDC(hMem);
@@ -65,49 +34,33 @@ ImageBuffer CaptureScreenRect(const ScreenRect& rect) {
 }
 
 bool SavePng(const std::wstring& path, const ImageBuffer& img) {
-    if (path.empty() || img.w <= 0 || img.h <= 0 || img.data.empty()) return false;
-    dui::graphics::DecodedImage di;
-    di.width = (uint32_t)img.w;
-    di.height = (uint32_t)img.h;
-    di.pixels.assign(img.data.begin(), img.data.end());
-    return dui::graphics::SavePngFile(path.c_str(), di);
+    if (path.empty() || img.width == 0 || img.height == 0 || img.pixels.empty()) return false;
+    return dui::graphics::SaveImageFile(path.c_str(), img,
+                                        dui::graphics::ImageEncodeFormat::Png);
 }
 
 void CopyImageToClipboard(const ImageBuffer& img) {
-    if (img.w <= 0 || img.h <= 0 || img.data.empty()) return;
-    const DWORD rowBytes = (DWORD)img.w * 4;
-    const DWORD imgBytes = rowBytes * (DWORD)img.h;
+    if (img.width == 0 || img.height == 0 || img.pixels.empty()) return;
+    const DWORD rowBytes = (DWORD)img.width * 4;
+    const DWORD imgBytes = rowBytes * (DWORD)img.height;
 
-    // 1) PNG 编码到内存流
-    ComPtr<IStream> pngStream;
-    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, pngStream.GetAddressOf()))) return;
-    if (!EncodePng(pngStream.Get(), img)) return;
-    STATSTG stat{};
-    if (FAILED(pngStream->Stat(&stat, STATFLAG_NONAME))) return;
-    const SIZE_T pngSize = (SIZE_T)stat.cbSize.QuadPart;
-    if (pngSize == 0) return;
-    HGLOBAL hPngSrc{ nullptr };
-    if (FAILED(GetHGlobalFromStream(pngStream.Get(), &hPngSrc)) || !hPngSrc) return;
-    auto srcPtr = GlobalLock(hPngSrc);
-    if (!srcPtr) return;
-    HGLOBAL hPng = GlobalAlloc(GMEM_MOVEABLE, pngSize);
-    if (!hPng) { GlobalUnlock(hPngSrc); return; }
-    auto dstPtr = GlobalLock(hPng);
-    if (!dstPtr) { GlobalUnlock(hPngSrc); GlobalFree(hPng); return; }
-    CopyMemory(dstPtr, srcPtr, pngSize);
-    GlobalUnlock(hPng);
-    GlobalUnlock(hPngSrc);
+    // 1) PNG：复用 DUI 的 WIC 编码，注册格式 PNG 供浏览器 / Electron 读取。
+    std::vector<uint8_t> png;
+    if (!dui::graphics::EncodePng(img, png) || png.empty()) return;
+    if (!dui::Clipboard::WriteFormat("image/png", png.data(), (uint32_t)png.size())) return;
 
-    // 2) CF_DIBV5（带 alpha）
+    // 2) CF_DIBV5（带 alpha）：Office / 微信 / WPS 读取。DUI Clipboard::WriteImage
+    // 会先 EmptyClipboard，不能在其后再调（会清掉刚写入的 PNG）；这里直接在已写入
+    // PNG 的剪贴板上追加 DIBV5 格式。
     HGLOBAL hDibV5 = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPV5HEADER) + imgBytes);
-    if (!hDibV5) { GlobalFree(hPng); return; }
+    if (!hDibV5) return;
     auto pv5 = static_cast<BYTE*>(GlobalLock(hDibV5));
-    if (!pv5) { GlobalFree(hDibV5); GlobalFree(hPng); return; }
+    if (!pv5) { GlobalFree(hDibV5); return; }
     auto bv5 = reinterpret_cast<BITMAPV5HEADER*>(pv5);
     *bv5 = {};
     bv5->bV5Size = sizeof(BITMAPV5HEADER);
-    bv5->bV5Width = img.w;
-    bv5->bV5Height = -img.h;
+    bv5->bV5Width = (LONG)img.width;
+    bv5->bV5Height = -(LONG)img.height;
     bv5->bV5Planes = 1;
     bv5->bV5BitCount = 32;
     bv5->bV5Compression = BI_BITFIELDS;
@@ -118,19 +71,11 @@ void CopyImageToClipboard(const ImageBuffer& img) {
     bv5->bV5AlphaMask = 0xFF000000;
     bv5->bV5CSType = LCS_sRGB;
     bv5->bV5Intent = LCS_GM_GRAPHICS;
-    CopyMemory(pv5 + sizeof(BITMAPV5HEADER), img.data.data(), imgBytes);
+    CopyMemory(pv5 + sizeof(BITMAPV5HEADER), img.pixels.data(), imgBytes);
     GlobalUnlock(hDibV5);
 
-    // 3) 写入剪切板
-    if (!OpenClipboard(nullptr)) {
-        GlobalFree(hDibV5);
-        GlobalFree(hPng);
-        return;
-    }
-    EmptyClipboard();
+    if (!OpenClipboard(nullptr)) { GlobalFree(hDibV5); return; }
     if (!SetClipboardData(CF_DIBV5, hDibV5)) GlobalFree(hDibV5);
-    const UINT cfPng = RegisterClipboardFormatW(L"PNG");
-    if (cfPng == 0 || !SetClipboardData(cfPng, hPng)) GlobalFree(hPng);
     CloseClipboard();
 }
 
@@ -152,7 +97,7 @@ std::wstring PickSavePath(HWND owner, const wchar_t* defaultName) {
     options.initialPath = defaultName;
     options.filters = filters;
     options.defaultExtension = L"png";
-   auto result = dui::SaveFile(owner, options);
+    auto result = dui::SaveFile(owner, options);
     if (!result.IsOk()) return {};
     return result.Value();
 }

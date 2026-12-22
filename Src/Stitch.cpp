@@ -27,13 +27,13 @@ uint64_t HashRow(const BYTE* p, int bytes) {
 // 比灰度 MSE 更不容易被列表里大量相似的文字行/分隔线带偏。
 int FindScrollByExactRows(const ImageBuffer& oldFrame, const ImageBuffer& newFrame,
                           int startY, int rowPix) {
-    const int bodyH = oldFrame.h - startY;
+    const int bodyH = (int)oldFrame.height - startY;
     if (bodyH <= kMinExactRows + 1) return 0;
     std::vector<uint64_t> oldHash((size_t)bodyH), newHash((size_t)bodyH);
     for (int y = 0; y < bodyH; ++y) {
         const size_t off = (size_t)(startY + y) * (size_t)rowPix;
-        oldHash[y] = HashRow(oldFrame.data.data() + off, rowPix);
-        newHash[y] = HashRow(newFrame.data.data() + off, rowPix);
+        oldHash[y] = HashRow(oldFrame.pixels.data() + off, rowPix);
+        newHash[y] = HashRow(newFrame.pixels.data() + off, rowPix);
     }
 
     // 顶部几十行几乎是纯色时，所有候选偏移都会"匹配"，此时交给灰度兜底。
@@ -66,7 +66,7 @@ int FindScrollByExactRows(const ImageBuffer& oldFrame, const ImageBuffer& newFra
     if (bestRun < kMinExactRows || bestS <= 0) return 0;
     const size_t offOld = (size_t)(startY + bestS) * (size_t)rowPix;
     const size_t offNew = (size_t)startY * (size_t)rowPix;
-    if (memcmp(oldFrame.data.data() + offOld, newFrame.data.data() + offNew,
+    if (memcmp(oldFrame.pixels.data() + offOld, newFrame.pixels.data() + offNew,
                (size_t)bestRun * (size_t)rowPix) != 0) return 0;
     return bestS;
 }
@@ -154,7 +154,7 @@ void Stitch::Begin(const ScreenRect& selection) {
 bool Stitch::Step() {
     if (reachedLimit_ || imgW_ <= 0 || imgH_ <= 0) return false;
     ImageBuffer frame = CaptureScreenRect(selection_);
-    if (frame.w != imgW_ || frame.h != imgH_ || frame.data.empty()) return false;
+    if ((int)frame.width != imgW_ || (int)frame.height != imgH_ || frame.pixels.empty()) return false;
 
     // 首次：找出前后两帧的像素差异边界（跳过顶部固定栏）。
     if (firstCheck_) {
@@ -162,9 +162,9 @@ bool Stitch::Step() {
         for (int y = 0; y < imgH_; y++) {
             for (int x = 0; x < imgW_; x++) {
                 const size_t idx = (size_t)(y * imgW_ + x) * 4;
-                if (prev.data[idx] != frame.data[idx] ||
-                    prev.data[idx + 1] != frame.data[idx + 1] ||
-                    prev.data[idx + 2] != frame.data[idx + 2]) {
+                if (prev.pixels[idx] != frame.pixels[idx] ||
+                    prev.pixels[idx + 1] != frame.pixels[idx + 1] ||
+                    prev.pixels[idx + 2] != frame.pixels[idx + 2]) {
                     changeStartY_ = y;
                     break;
                 }
@@ -182,13 +182,13 @@ bool Stitch::Step() {
 
     int scroll = FindScrollByExactRows(prev, frame, changeStartY_, rowPix);
     if (scroll == 0) {
-        auto gray1 = ToGrayscale(prev.data.data() + (size_t)changeStartY_ * rowPix, imgW_, img1StripH, rowPix);
-        auto gray2 = ToGrayscale(frame.data.data() + (size_t)changeStartY_ * rowPix, imgW_, stripH, rowPix);
+        auto gray1 = ToGrayscale(prev.pixels.data() + (size_t)changeStartY_ * rowPix, imgW_, img1StripH, rowPix);
+        auto gray2 = ToGrayscale(frame.pixels.data() + (size_t)changeStartY_ * rowPix, imgW_, stripH, rowPix);
         scroll = FindMostSimilarY(gray1.data(), img1StripH, gray2.data(), stripH, imgW_);
         if (scroll == 0) {
             // 顶部条带没对上：换用底部条带反推。
-            auto gray1Bottom = ToGrayscale(prev.data.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
-            auto gray2Bottom = ToGrayscale(frame.data.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
+            auto gray1Bottom = ToGrayscale(prev.pixels.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
+            auto gray2Bottom = ToGrayscale(frame.pixels.data() + (size_t)(imgH_ - stripH) * rowPix, imgW_, stripH, rowPix);
             scroll = FindScrollByBottomStrip(gray1Bottom.data(), gray2Bottom.data(), imgW_, stripH);
         }
     }
@@ -200,18 +200,18 @@ bool Stitch::Step() {
 
 void Stitch::AppendFrame(const ImageBuffer& frame, int scroll) {
     const int rowPix = imgW_ * 4;
-    const int paintStart = result.h - (imgH_ - scroll - changeStartY_);
+    const int paintStart = (int)result.height - (imgH_ - scroll - changeStartY_);
     const int newH = paintStart + (imgH_ - changeStartY_);
     ImageBuffer next;
-    next.w = imgW_;
-    next.h = newH;
-    next.data.resize((size_t)rowPix * newH);
-    CopyMemory(next.data.data(), result.data.data(), result.data.size());
+    next.width = (uint32_t)imgW_;
+    next.height = (uint32_t)newH;
+    next.pixels.resize((size_t)rowPix * newH);
+    CopyMemory(next.pixels.data(), result.pixels.data(), result.pixels.size());
     for (int row = 0; row < imgH_ - changeStartY_; row++) {
-        CopyMemory(next.data.data() + (size_t)(paintStart + row) * rowPix,
-                   frame.data.data() + (size_t)(changeStartY_ + row) * rowPix, rowPix);
+        CopyMemory(next.pixels.data() + (size_t)(paintStart + row) * rowPix,
+                   frame.pixels.data() + (size_t)(changeStartY_ + row) * rowPix, rowPix);
     }
     result = std::move(next);
     prev = frame;
-    if (g_maxStitchHeight >= 0 && result.h > g_maxStitchHeight) reachedLimit_ = true;
+    if (g_maxStitchHeight >= 0 && (int)result.height > g_maxStitchHeight) reachedLimit_ = true;
 }

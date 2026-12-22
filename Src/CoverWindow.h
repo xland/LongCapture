@@ -17,6 +17,8 @@ public:
 
     void coverDesktop();
     void initWindowRects();
+    // --region 等预设选区：首帧前就给定选区，跳过启动时的光标高亮。
+    void setInitialSelection(const ScreenRect& sel) { initialSel_ = sel; hasInitialSel_ = true; }
     void setOnEscape(std::function<void()> fn) { onEscape_ = std::move(fn); }
     void setOnWheel(std::function<void()> fn) { onWheel_ = std::move(fn); }
     // 选区定稿后第一次滚轮：同步锁定选区、挖洞并让鼠标穿透，供钩子把该次滚轮转发给目标窗口。
@@ -35,11 +37,10 @@ public:
     void installWheelHook();
     void removeWheelHook();
 
-    // 滚动截图阶段整窗让出鼠标（滚轮落到目标窗口）；选区阶段保持接收鼠标。
-    void setMouseThrough(bool through) noexcept { mouseThrough_ = through; }
+    // 滚动截图阶段整窗让出鼠标（走 DUI Window::SetMouseThrough）；选区阶段保持接收鼠标。
+    void setMouseThrough(bool through) { SetMouseThrough(through); }
 
 protected:
-    bool OnNcHitTest(dui::Vec2 pt, dui::HitTestCode& hit) override;
     void OnCreate() override;
     void OnDpiChanged(const dui::DpiChanged&) override;
 
@@ -54,5 +55,6 @@ private:
     std::function<void()> onWheelBegin_;
     HHOOK wheelHook_{ nullptr };
     unsigned wheelTimerId_{ 0 };
-    bool mouseThrough_{ false };
+    ScreenRect initialSel_{};
+    bool hasInitialSel_{ false };
 };

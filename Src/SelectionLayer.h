@@ -14,6 +14,9 @@ public:
     Stage stage() const noexcept { return stage_; }
     void refresh() { InvalidatePaint(); }
     void initWindowRects(HWND self);
+    // 按 DIP 位置（相对虚拟桌面左上角）确定高亮窗口并进入悬停态：
+    // 启动时先用当前光标位置给定初始高亮，首帧遮罩就带挖空。
+    void highlightAt(dui::Vec2 pos);
     void setSelection(ScreenRect r);
 
     void setOnCancel(std::function<void()> fn) { onCancel_ = std::move(fn); }

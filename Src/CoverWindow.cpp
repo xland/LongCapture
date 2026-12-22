@@ -107,12 +107,6 @@ void CoverWindow::cancelWheelCapture() {
     wheelTimerId_ = 0;
 }
 
-bool CoverWindow::OnNcHitTest(dui::Vec2, dui::HitTestCode& hit) {
-    if (!mouseThrough_) return false;
-    hit = static_cast<dui::HitTestCode>(-1);   // HTTRANSPARENT：让鼠标直达底层窗口
-    return true;
-}
-
 LRESULT CALLBACK CoverWindow::cursorSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
     auto* self = reinterpret_cast<CoverWindow*>(ref);
     if (msg == WM_HOTKEY && wp == 1) {
@@ -136,6 +130,23 @@ void CoverWindow::OnCreate() {
     root->SetStyle(dui::Style().FlexDirection(dui::FlexDirection::Column));
     layer_ = root->AddChild<SelectionLayer>(dui::Style().FlexGrow(1.f).Cursor(dui::Cursor::Crosshair));
     preview_ = root->AddChild<PreviewLayer>(dui::Style().Position(dui::Position::Absolute));
+
+    // 启动时序：先铺满桌面，再枚举可见窗口并用当前光标确定高亮区域，最后才让首帧绘制遮罩。
+    // OnCreate 时窗口尚未显示（AddWindow 会在首帧渲染之后才 Show），首帧可见时已经是
+    // 带高亮挖空的全屏遮罩，不会先以默认尺寸/无选区显示一帧再跳到高亮区而闪烁。
+    coverDesktop();
+    layer_->initWindowRects(NativeHandle());
+    if (hasInitialSel_) {
+        layer_->setSelection(initialSel_);
+    } else {
+        POINT pt{};
+        if (GetCursorPos(&pt)) {
+            const float s = Scale();
+            layer_->highlightAt(dui::Vec2{
+                static_cast<float>(pt.x - g_desktop.left) / s,
+                static_cast<float>(pt.y - g_desktop.top) / s });
+        }
+    }
 }
 
 void CoverWindow::OnDpiChanged(const dui::DpiChanged&) { coverDesktop(); }

@@ -14,12 +14,6 @@ static const dui::Style kIconBtn = dui::Style()
     .FlexDirection(dui::FlexDirection::Row)
     .JustifyContent(dui::Justify::Center).AlignItems(dui::Align::Center)
     .Color(kMutedInk).Cursor(dui::Cursor::Hand).FlexShrink(0.f);
-bool CaptureExclusionSupported() {
-    OSVERSIONINFOW vi{ sizeof(vi) };
-    auto rtl = reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOW*)>(
-        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
-    return rtl != nullptr && rtl(&vi) == 0 && vi.dwBuildNumber >= 19041;
-}
 
 }  // namespace
 
@@ -28,12 +22,8 @@ ToolBar::ToolBar()
           .title = L"LongCapture ToolBar", .width = 96.f, .height = kToolBarHeight,
           .frameless = true, .transparent = true, .center = false, .resizable = false,
           .doubleClickMaximize = false, .topmost = true, .toolWindow = true, .noActivate = true,
+          .excludeFromCapture = true,
           .corner = dui::WindowCorner::NoRound }) {
-}
-
-void ToolBar::excludeFromCapture() {
-    if (!CaptureExclusionSupported()) return;   // 低版本 Win10 工具条被截到也可接受
-    SetWindowDisplayAffinity(NativeHandle(), WDA_EXCLUDEFROMCAPTURE);
 }
 
 void ToolBar::rebuild() {

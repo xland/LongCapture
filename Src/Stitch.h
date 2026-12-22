@@ -15,7 +15,7 @@ public:
     bool Step();
 
     // 是否已抓到图。
-    bool HasImage() const noexcept { return !result.data.empty(); }
+    bool HasImage() const noexcept { return !result.pixels.empty(); }
     // 是否已因达到高度上限而停止拼接。
     bool ReachedLimit() const noexcept { return reachedLimit_; }
 

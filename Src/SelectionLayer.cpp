@@ -7,6 +7,13 @@ constexpr dui::Color kMask = 0x77000000;
 }  // namespace
 
 void SelectionLayer::initWindowRects(HWND self) { initWinRects(self); }
+
+void SelectionLayer::highlightAt(dui::Vec2 pos) {
+    hoverInit_ = true;
+    hoverPos_ = pos;
+    highlightWindow(pos);
+}
+
 void SelectionLayer::setSelection(ScreenRect r) {
     sel_ = r;
     stage_ = Stage::Locked;   // 定稿后不再让悬停吸附覆盖选区

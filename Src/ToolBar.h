@@ -13,7 +13,6 @@ public:
     void setHost(MainApp* host) noexcept { host_ = host; }
     void show();
     void hide() { Hide(); }
-    void excludeFromCapture();
 
     // 按选区与显示器工作区重新定位。
     void position(const ScreenRect& sel);

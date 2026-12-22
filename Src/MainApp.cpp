@@ -17,11 +17,23 @@ int MainApp::run(const CliOptions& cli) {
 
     outputPath_ = cli.output;
 
+    // --region：预设选区直接定稿，跳过拖拽框选，进入滚动等待。
+    // 首帧前就交给覆盖窗，避免先画一帧光标高亮区再跳到预设选区。
+    ScreenRect preset{};
+    bool hasPreset = false;
+    if (cli.hasRegion) {
+        preset = cli.region;
+        preset.left = (std::max)(preset.left, g_desktop.left);
+        preset.top = (std::max)(preset.top, g_desktop.top);
+        preset.right = (std::min)(preset.right, g_desktop.right);
+        preset.bottom = (std::min)(preset.bottom, g_desktop.bottom);
+        hasPreset = preset.width() > 4 && preset.height() > 4;
+        if (hasPreset) cover_.setInitialSelection(preset);
+    }
+
     if (!app_.AddWindow(cover_)) return 1;
-    cover_.coverDesktop();
     if (!app_.AddWindow(toolbar_)) return 1;
     toolbar_.Hide();
-    toolbar_.excludeFromCapture();
     toolbar_.setHost(this);
     toolbar_.SetTopmost(true);
 
@@ -30,17 +42,8 @@ int MainApp::run(const CliOptions& cli) {
     cover_.setOnWheelBegin([this] { onStartCapture(); });
     cover_.layer()->setOnSelected([this](ScreenRect r) { onSelectionDone(r); });
     cover_.layer()->setOnCancel([this] { onCancel(); });
-    cover_.initWindowRects();
 
-    // --region：预设选区直接定稿，跳过拖拽框选，进入滚动等待。
-    if (cli.hasRegion) {
-        ScreenRect r = cli.region;
-        r.left = (std::max)(r.left, g_desktop.left);
-        r.top = (std::max)(r.top, g_desktop.top);
-        r.right = (std::min)(r.right, g_desktop.right);
-        r.bottom = (std::min)(r.bottom, g_desktop.bottom);
-        if (r.width() > 4 && r.height() > 4) onSelectionDone(r);
-    }
+    if (hasPreset) onSelectionDone(preset);
     return app_.Run();
 }
 
@@ -87,7 +90,7 @@ void MainApp::onStartCapture() {
 
     // 选区已在定稿时挖洞；这里只切换拼接态并让覆盖窗让出鼠标。
     cover_.hollowSelection(rect);
-    cover_.setMouseThrough(true);
+    cover_.SetMouseThrough(true);
     cover_.installWheelHook();
     capturing_ = true;
     settleRetry_ = 0;
@@ -138,10 +141,10 @@ void MainApp::finish(bool save, bool clipboard) {
 
     if (save || clipboard) {
         const ImageBuffer& result = stitch_.Result();
-        if (!result.data.empty()) {
+        if (!result.pixels.empty()) {
             if (save) {
                 if (!outputPath_.empty()) {
-                    // --output：父目录不存在则逐级创建，已存在文件由 SavePng 覆盖。
+                    // --output：父目录不存在则逐级创建，已存在文件由 SaveImageFile 覆盖。
                     const size_t slash = outputPath_.find_last_of(L"\\/");
                     if (slash != std::wstring::npos) {
                         const std::wstring dir = outputPath_.substr(0, slash);

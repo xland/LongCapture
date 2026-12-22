@@ -10,31 +10,32 @@ constexpr float kGap = 10.f;
 // 长图缩到预览尺寸时跨度很大，GPU 双线性只看 2x2 邻域仍会保留颗粒感。
 // 先在 CPU 按目标显示尺寸做盒式平均，再交给 Image 的线性采样，预览会柔和很多。
 ImageBuffer DownscaleBox(const ImageBuffer& src, int dstW, int dstH) {
+    const int srcW = (int)src.width, srcH = (int)src.height;
     ImageBuffer dst;
-    dst.w = dstW;
-    dst.h = dstH;
-    dst.data.assign((size_t)dstW * dstH * 4, 0);
-    if (dstW >= src.w && dstH >= src.h) {
-        dst.data = src.data;
+    dst.width = (uint32_t)dstW;
+    dst.height = (uint32_t)dstH;
+    dst.pixels.assign((size_t)dstW * dstH * 4, 0);
+    if (dstW >= srcW && dstH >= srcH) {
+        dst.pixels = src.pixels;
         return dst;
     }
 
-    std::vector<uint32_t> xmap((size_t)src.w), ymap((size_t)src.h);
-    for (int x = 0; x < src.w; ++x) {
-        xmap[x] = (uint32_t)((size_t)x * (size_t)dstW / (size_t)src.w);
+    std::vector<uint32_t> xmap((size_t)srcW), ymap((size_t)srcH);
+    for (int x = 0; x < srcW; ++x) {
+        xmap[x] = (uint32_t)((size_t)x * (size_t)dstW / (size_t)srcW);
     }
-    for (int y = 0; y < src.h; ++y) {
-        ymap[y] = (uint32_t)((size_t)y * (size_t)dstH / (size_t)src.h);
+    for (int y = 0; y < srcH; ++y) {
+        ymap[y] = (uint32_t)((size_t)y * (size_t)dstH / (size_t)srcH);
     }
 
     const size_t outPixels = (size_t)dstW * (size_t)dstH;
     std::vector<uint32_t> counts(outPixels, 0);
     std::vector<uint64_t> sums(outPixels * 4, 0);
-    for (int y = 0; y < src.h; ++y) {
+    for (int y = 0; y < srcH; ++y) {
         const uint32_t oy = ymap[y];
-        const BYTE* s = src.data.data() + (size_t)y * (size_t)src.w * 4;
+        const BYTE* s = src.pixels.data() + (size_t)y * (size_t)srcW * 4;
         uint64_t* d = sums.data() + (size_t)oy * (size_t)dstW * 4;
-        for (int x = 0; x < src.w; ++x) {
+        for (int x = 0; x < srcW; ++x) {
             const uint32_t ox = xmap[x];
             const BYTE* p = s + (size_t)x * 4;
             uint64_t* q = d + (size_t)ox * 4;
@@ -46,7 +47,7 @@ ImageBuffer DownscaleBox(const ImageBuffer& src, int dstW, int dstH) {
         const uint32_t n = counts[i];
         if (n == 0) continue;
         for (int c = 0; c < 4; ++c) {
-            dst.data[i * 4 + c] = (BYTE)(sums[i * 4 + c] / n);
+            dst.pixels[i * 4 + c] = (BYTE)(sums[i * 4 + c] / n);
         }
     }
     return dst;
@@ -55,6 +56,7 @@ ImageBuffer DownscaleBox(const ImageBuffer& src, int dstW, int dstH) {
 
 void PreviewLayer::Clear() {
     visible_ = false;
+    dui::Image::Clear();
     SetStyle(dui::Style().Position(dui::Position::Absolute)
         .Left(0.f).Top(0.f).Width(0.f).Height(0.f));
     InvalidatePaint();
@@ -79,8 +81,10 @@ bool PreviewLayer::HandlePointerUp(dui::PointerEvent& ev) {
 }
 
 void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection, const dui::Rect& workArea, float windowScale) {
-    if (full.w <= 0 || full.h <= 0 || full.data.empty()) return;
+    if (full.width == 0 || full.height == 0 || full.pixels.empty()) return;
     visible_ = true;
+    const float fullW = (float)full.width;
+    const float fullH = (float)full.height;
 
     // 选区/工作区边界（DIP，相对桌面左上角）。
     const float selLeft = (selection.left - g_desktop.left) / windowScale;
@@ -97,10 +101,10 @@ void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection, 
     const float availableW = (workArea.w / windowScale) - 2.f * kPreviewMargin;
     const float availableH = selBottom - workTop - kPreviewMargin;
     const float maxW = (std::min)(kPreviewWidth, (std::max)(availableW, 1.f));
-    const float scale = (std::min)(maxW / (float)full.w,
-                                   (std::max)(availableH, 1.f) / (float)full.h);
-    const float previewW = (float)full.w * scale;
-    const float previewH = (float)full.h * scale;
+    const float scale = (std::min)(maxW / fullW,
+                                   (std::max)(availableH, 1.f) / fullH);
+    const float previewW = fullW * scale;
+    const float previewH = fullH * scale;
 
     // 水平：选区右侧优先，放不下改左侧，最后夹到工作区边界内。
     const float xLow = workLeft + kPreviewMargin;
@@ -119,14 +123,14 @@ void PreviewLayer::Update(const ImageBuffer& full, const ScreenRect& selection, 
         .Left(x).Top(y).Width(previewW).Height(previewH));
 
     // 按实际显示尺寸先盒式降采样，避免把整张长图直接塞给纹理后再靠 GPU 两点采样缩小。
-    const float fit = (std::min)(previewW * windowScale / (float)full.w, previewH * windowScale / (float)full.h);
+    const float fit = (std::min)(previewW * windowScale / fullW, previewH * windowScale / fullH);
     const float downScale = (std::min)(fit, 1.f);
-    const int sampleW = (std::max)(1, (std::min)(full.w, (int)std::lround(full.w * downScale)));
-    const int sampleH = (std::max)(1, (std::min)(full.h, (int)std::lround(full.h * downScale)));
+    const int sampleW = (std::max)(1, (std::min)((int)full.width, (int)std::lround(fullW * downScale)));
+    const int sampleH = (std::max)(1, (std::min)((int)full.height, (int)std::lround(fullH * downScale)));
     ImageBuffer sampled = DownscaleBox(full, sampleW, sampleH);
 
     // 喂像素：SetPixels 只更新纹理，需手动标脏。
-    SetPixels((uint32_t)sampleW, (uint32_t)sampleH, std::move(sampled.data));
+    SetPixels((uint32_t)sampleW, (uint32_t)sampleH, std::move(sampled.pixels));
     InvalidateLayout();
     InvalidatePaint();
 }
